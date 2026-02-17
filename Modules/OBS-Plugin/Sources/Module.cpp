@@ -25,6 +25,13 @@
 #include "Effects/FSREffect.hpp"
 #include "Effects/CASEffect.hpp"
 
+#ifdef __APPLE__
+#include "Interop/MetalHelper.hpp"
+#include <Math/WarpMesh.hpp>
+#include <Vision/FeatureDetector.hpp>
+#include <Vision/FrameTracker.hpp>
+#endif
+
 //---------------------------------------------------------------------------------------------------------------------
 
 OBS_DECLARE_MODULE()
@@ -63,13 +70,18 @@ void register_ingest_test_source();
 void attach_ocl_interop_context(void* param, uint32_t cx, uint32_t cy)
 {
 	// NOTE: We need to attach (create) the OpenCL context based on the graphics
-	// context in use by OBS. We need to do it here during the main render so 
-	// that it occurs before any OpenCL vision filter code is able to run. We 
+	// context in use by OBS. We need to do it here during the main render so
+	// that it occurs before any OpenCL vision filter code is able to run. We
 	// also need to attempt it repeatedly in case OBS switches to a new graphics
 	// render thread. If this happens, then our OpenCL execution context will be
 	// attached to the wrong thread, and must be updated before running OpenCL code.
 	lvk::ocl::InteropContext::TryAttach();
 }
+
+// NOTE: OBS 32 on macOS uses OpenGL (via Apple's Metal translation layer), not
+// native Metal. gs_get_device_obj() returns an NSOpenGLContext*, not id<MTLDevice>.
+// Metal-optimized staging is disabled until OBS ships a native Metal backend.
+// The generic gs_stagesurface path in OBSFrame handles macOS texture transfers.
 
 //---------------------------------------------------------------------------------------------------------------------
 
@@ -85,6 +97,8 @@ bool obs_module_load()
 	const bool has_opencl = cv::ocl::haveOpenCL();
 #ifdef _WIN32
 	const bool has_interop = lvk::ocl::InteropContext::Supported();
+#elif __APPLE__
+	const bool has_interop = false; // Metal has no OpenCL interop.
 #else
     const bool has_interop = false; // Disabled due to driver support.
 #endif
@@ -110,6 +124,8 @@ bool obs_module_load()
 	if(has_interop)
 		obs_add_main_render_callback(&attach_ocl_interop_context, nullptr);
 
+	// NOTE: Metal staging disabled on macOS — see comment above attach_ocl_interop_context.
+
 	// Register Filters...
 	register_fsr_source();
 	register_cas_source();
@@ -130,6 +146,49 @@ bool obs_module_load()
         register_ingest_test_source();
 	}
 
+#ifdef __APPLE__
+	// Initialize native Metal compute for perspective warp.
+	// This bypasses the OpenCL→Metal translation layer for the most
+	// expensive per-frame operation (4K perspective warp).
+	if(lvk::metal::InitWarp())
+	{
+		lvk::WarpMesh::PlatformWarp = [](
+			const lvk::VideoFrame& src, lvk::VideoFrame& dst,
+			const cv::Mat& homography, const cv::Scalar& background
+		) -> bool {
+			// Only use Metal warp when OpenCL is disabled (data on CPU).
+			// When OpenCL is active, data is on GPU — let OpenCV handle
+			// the warp natively to avoid a GPU→CPU→Metal roundtrip.
+			if(cv::ocl::useOpenCL()) return false;
+			return lvk::metal::PerspectiveWarp(src, dst, homography, background);
+		};
+		lvk::log::print_block("Metal Warp: Initialized");
+	}
+
+	// Initialize native Metal tracking (FAST + optical flow).
+	// Bypasses the deprecated OpenCL→Metal translation layer entirely.
+	if(lvk::metal::InitTracking())
+	{
+		lvk::FeatureDetector::PlatformDetect = [](
+			const cv::Mat& image, int threshold,
+			std::vector<cv::KeyPoint>& keypoints
+		) {
+			lvk::metal::FastDetect(image, threshold, keypoints);
+		};
+
+		lvk::FrameTracker::PlatformOpticalFlow = [](
+			const cv::Mat& prevImg, const cv::Mat& nextImg,
+			const std::vector<cv::Point2f>& prevPts,
+			std::vector<cv::Point2f>& nextPts,
+			std::vector<uchar>& status
+		) {
+			lvk::metal::OpticalFlowLK(prevImg, nextImg, prevPts, nextPts, status);
+		};
+
+		lvk::log::print_block("Metal Tracking: Initialized");
+	}
+#endif
+
 	return true;
 }
 
@@ -139,6 +198,14 @@ void obs_module_unload()
 {
 	if(lvk::ocl::InteropContext::Supported())
 		lvk::ocl::InteropContext::Release();
+
+#ifdef __APPLE__
+	lvk::FeatureDetector::PlatformDetect = nullptr;
+	lvk::FrameTracker::PlatformOpticalFlow = nullptr;
+	lvk::WarpMesh::PlatformWarp = nullptr;
+	lvk::metal::ReleaseTracking();
+	lvk::metal::ReleaseWarp();
+#endif
 }
 
 //---------------------------------------------------------------------------------------------------------------------

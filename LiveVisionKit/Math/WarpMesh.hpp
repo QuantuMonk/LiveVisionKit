@@ -34,6 +34,14 @@ namespace lvk
 
         inline static const cv::Size MinimumSize = {2,2};
 
+        // Platform-specific warp hook. When set, called instead of cv::warpPerspective
+        // for the 2x2 homography path. Returns true on success, false to fallback.
+        using PlatformWarpFn = std::function<bool(
+            const VideoFrame& src, VideoFrame& dst,
+            const cv::Mat& homography, const cv::Scalar& background
+        )>;
+        static PlatformWarpFn PlatformWarp;
+
 
         explicit WarpMesh(const cv::Size& size);
 

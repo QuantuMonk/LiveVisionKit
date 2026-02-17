@@ -18,6 +18,7 @@
 #pragma once
 
 #include <opencv2/opencv.hpp>
+#include <functional>
 
 #include "Utility/Configurable.hpp"
 #include "FeatureDetector.hpp"
@@ -46,6 +47,15 @@ namespace lvk
 	class FrameTracker final : public Configurable<FrameTrackerSettings>
 	{
 	public:
+
+        // Platform-specific optical flow (replaces OpenCV's OpenCL path).
+        using PlatformOpticalFlowFn = std::function<void(
+            const cv::Mat& prevImg, const cv::Mat& nextImg,
+            const std::vector<cv::Point2f>& prevPts,
+            std::vector<cv::Point2f>& nextPts,
+            std::vector<uchar>& status
+        )>;
+        static PlatformOpticalFlowFn PlatformOpticalFlow;
 
 		explicit FrameTracker(const FrameTrackerSettings& settings = {});
 

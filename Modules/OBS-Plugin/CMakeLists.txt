@@ -1,10 +1,16 @@
 
-# Set up project 
+# Set up project
 project(lvk-obs VERSION 1.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 
+# Enable Objective-C++ on Apple for Metal support
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+endif()
 
-# Set up library 
+
+# Set up library
 add_library(${PROJECT_NAME} SHARED)
 
 set_property(TARGET ${PROJECT_NAME} PROPERTY PROJECT_LABEL "OBS-Plugin")
@@ -34,7 +40,7 @@ if(OBS_PLUGIN_PRINT_SETTINGS)
 endif()
 message(STATUS "${MI}Print Settings: ${OBS_PLUGIN_PRINT_SETTINGS}")
 
-if(UNIX)
+if(UNIX AND NOT APPLE)
     option(OBS_PLUGIN_FAST_DMA "Use experimental OpenGL operations for faster DMA" "OFF")
     if(OBS_PLUGIN_FAST_DMA)
         add_definitions(-DFAST_GL_DMA)
@@ -44,31 +50,41 @@ endif()
 
 # Install settings
 option(
-    OBS_PLUGIN_AUTO_INSTALL 
+    OBS_PLUGIN_AUTO_INSTALL
     "Automatically install the plugin into the given obs-studio folders (RELEASE ONLY)"
 )
 if(WIN32)
     set(
-        OBS_PLUGIN_AUTO_INSTALL_PATHS 
-        "C:/Program Files/obs-studio" 
-        CACHE PATH 
+        OBS_PLUGIN_AUTO_INSTALL_PATHS
+        "C:/Program Files/obs-studio"
+        CACHE PATH
+        "The plugin auto-install paths, leading to the root obs-studio directory"
+    )
+elseif(APPLE)
+    set(
+        OBS_PLUGIN_AUTO_INSTALL_PATHS
+        "$ENV{HOME}/Library/Application Support/obs-studio"
+        CACHE PATH
         "The plugin auto-install paths, leading to the root obs-studio directory"
     )
 else()
     set(
-        OBS_PLUGIN_AUTO_INSTALL_PATHS 
-        "~/.config/obs-studio" 
-        CACHE PATH 
+        OBS_PLUGIN_AUTO_INSTALL_PATHS
+        "~/.config/obs-studio"
+        CACHE PATH
         "The plugin auto-install paths, leading to the root obs-studio directory"
     )
 endif()
 
 
-# Set the OBS-Studio build path 
+# Set the OBS-Studio build path
 set(OBS_BUILD_PATH "./Dependencies/obs-studio/build" CACHE PATH "The path to the OBS-Studio build folder")
 if(WIN32)
     set(OBS_REL_INCLUDE_PATH "/install/include/")
     set(OBS_REL_LIB_PATH "/install/bin/64bit/obs.lib")
+elseif(APPLE)
+    set(OBS_REL_INCLUDE_PATH "/install/include/obs/")
+    set(OBS_REL_LIB_PATH "/install/lib/libobs.dylib")
 else()
     set(OBS_REL_INCLUDE_PATH "/install/include/obs/")
     set(OBS_REL_LIB_PATH "/install/lib/libobs.so")
@@ -88,13 +104,31 @@ else()
 endif()
 
 
+# On Apple ARM, OBS 28+ headers require SIMDE for SSE emulation.
+# Also, Objective-C defines a 'NO' macro that conflicts with OpenCV stitching
+# enums when both OBS (Obj-C) and OpenCV mega-headers are included together.
+if(APPLE)
+    find_path(SIMDE_INCLUDE_DIR NAMES simde/simde-common.h)
+    if(SIMDE_INCLUDE_DIR)
+        message(STATUS "${MI}Found SIMDe: ${SIMDE_INCLUDE_DIR}")
+    else()
+        message(WARNING "SIMDe not found - OBS headers may fail to compile (try: brew install simde)")
+    endif()
+
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:-include>" "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/Utility/AppleCompat.hpp>"
+        "$<$<COMPILE_LANGUAGE:OBJCXX>:-include>" "$<$<COMPILE_LANGUAGE:OBJCXX>:${CMAKE_CURRENT_SOURCE_DIR}/Utility/AppleCompat.hpp>"
+    )
+endif()
+
 # Include all dependencies
 target_include_directories(
     ${PROJECT_NAME}
     PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR} 
+    ${CMAKE_CURRENT_SOURCE_DIR}
     ${LVK_CORE_DIR}
     ${OBS_BUILD_PATH}${OBS_REL_INCLUDE_PATH}
+    $<$<BOOL:${SIMDE_INCLUDE_DIR}>:${SIMDE_INCLUDE_DIR}>
 )
 
 # Link all dependencies
@@ -104,6 +138,16 @@ target_link_libraries(
     ${OBS_BUILD_PATH}${OBS_REL_LIB_PATH}
     lvk-core
 )
+
+# Link Metal frameworks on Apple
+if(APPLE)
+    target_link_libraries(
+        ${PROJECT_NAME}
+        "-framework Metal"
+        "-framework Foundation"
+        "-framework QuartzCore"
+    )
+endif()
 
 
 # Set up install rules
@@ -126,8 +170,8 @@ foreach(INSTALL_DIR ${PLUGIN_RELEASE_INSTALL_DIRS})
 endforeach()
 
 if(WIN32)
-    set(PLUGIN_RELEASE_BIN_DIR "/obs-plugins/64bit") 
-    set(PLUGIN_RELEASE_DATA_DIR "/data/obs-plugins/${PROJECT_NAME}") 
+    set(PLUGIN_RELEASE_BIN_DIR "/obs-plugins/64bit")
+    set(PLUGIN_RELEASE_DATA_DIR "/data/obs-plugins/${PROJECT_NAME}")
 
     # Optimized
     foreach(INSTALL_DIR ${PLUGIN_RELEASE_INSTALL_DIRS})
@@ -142,7 +186,7 @@ if(WIN32)
             DESTINATION "${INSTALL_DIR}${PLUGIN_RELEASE_DATA_DIR}"
         )
     endforeach()
-    
+
     # Debug
     install(
         TARGETS ${PROJECT_NAME}
@@ -154,9 +198,38 @@ if(WIN32)
         CONFIGURATIONS Debug
         DESTINATION "${PLUGIN_DEBUG_RELEASE_ROOT_DIR}${PLUGIN_RELEASE_DATA_DIR}"
     )
+elseif(APPLE)
+    set(PLUGIN_RELEASE_BIN_DIR "/plugins/${PROJECT_NAME}/bin")
+    set(PLUGIN_RELEASE_DATA_DIR "/plugins/${PROJECT_NAME}/data")
+
+    # Optimized
+    foreach(INSTALL_DIR ${PLUGIN_RELEASE_INSTALL_DIRS})
+        install(
+            TARGETS ${PROJECT_NAME}
+            CONFIGURATIONS Release MinSizeRel RelWithDebInfo
+            DESTINATION "${INSTALL_DIR}${PLUGIN_RELEASE_BIN_DIR}"
+        )
+        install(
+            DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Data/
+            CONFIGURATIONS Release MinSizeRel RelWithDebInfo
+            DESTINATION "${INSTALL_DIR}${PLUGIN_RELEASE_DATA_DIR}"
+        )
+    endforeach()
+
+    # Debug
+    install(
+        TARGETS ${PROJECT_NAME}
+        CONFIGURATIONS Debug
+        DESTINATION "${PLUGIN_DEBUG_RELEASE_ROOT_DIR}${PLUGIN_RELEASE_BIN_DIR}"
+    )
+    install(
+        DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Data/
+        CONFIGURATIONS Debug
+        DESTINATION "${PLUGIN_DEBUG_RELEASE_ROOT_DIR}${PLUGIN_RELEASE_DATA_DIR}"
+    )
 else()
-    set(PLUGIN_RELEASE_BIN_DIR "/plugins/${PROJECT_NAME}/bin/64bit") 
-    set(PLUGIN_RELEASE_DATA_DIR "/plugins/${PROJECT_NAME}/data") 
+    set(PLUGIN_RELEASE_BIN_DIR "/plugins/${PROJECT_NAME}/bin/64bit")
+    set(PLUGIN_RELEASE_DATA_DIR "/plugins/${PROJECT_NAME}/data")
 
     # Optimized
     foreach(INSTALL_DIR ${PLUGIN_RELEASE_INSTALL_DIRS})
@@ -244,8 +317,22 @@ target_sources(
         Utility/OBSDispatch.tpp
         Utility/ScopedProfiler.hpp
         Utility/ScopedProfiler.cpp
-
-        Utility/3rdParty/glad.h
-        Utility/3rdParty/glad.c
-        Utility/3rdParty/khrplatform.h
 )
+
+# Add platform-specific sources
+if(APPLE)
+    target_sources(
+        ${PROJECT_NAME}
+        PRIVATE
+            Interop/MetalHelper.hpp
+            Interop/MetalHelper.mm
+    )
+else()
+    target_sources(
+        ${PROJECT_NAME}
+        PRIVATE
+            Utility/3rdParty/glad.h
+            Utility/3rdParty/glad.c
+            Utility/3rdParty/khrplatform.h
+    )
+endif()

@@ -576,7 +576,7 @@ namespace lvk
 
         cv::Point_<P> centroid;
         for(const auto& [point, value] : m_Data)
-            centroid += cv::Point_<P>(point);
+            centroid += cv::Point_<P>(static_cast<P>(point.x), static_cast<P>(point.y));
 
         centroid /= static_cast<P>(m_Data.size());
 
@@ -612,9 +612,10 @@ namespace lvk
         float excess = 0.0;
         for(const auto& [key, data] : m_Data)
         {
-            if(sector_grid.test_point(key))
+            const cv::Point2f key_pt(static_cast<float>(key.x), static_cast<float>(key.y));
+            if(sector_grid.test_point(key_pt))
             {
-                const size_t index = sector_grid.key_to_index(sector_grid.key_of(key));
+                const size_t index = sector_grid.key_to_index(sector_grid.key_of(key_pt));
                 if(++sector_buckets[index] > ideal_distribution)
                     excess += 1.0;
             }

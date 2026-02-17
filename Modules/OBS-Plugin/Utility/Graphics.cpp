@@ -18,7 +18,9 @@
 #include "Graphics.hpp"
 
 #include <LiveVisionKit.hpp>
+#ifndef __APPLE__
 #include "3rdParty/glad.h"
+#endif
 
 namespace lvk
 {

@@ -20,7 +20,7 @@
 #include <memory>
 #include <obs-module.h>
 #include <LiveVisionKit.hpp>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 
 namespace lvk
 {

@@ -25,6 +25,8 @@
 #include <dxgi.h>
 #include <d3d11.h>
 #include <opencv2/core/directx.hpp>
+#elif __APPLE__
+#include "MetalHelper.hpp"
 #else
 #include <opencv2/core/opengl.hpp>
 #endif
@@ -64,7 +66,7 @@ namespace lvk::ocl
 				// DirectX11 Context
 				auto device = static_cast<ID3D11Device*>(gs_get_device_obj());
 				cv::directx::ocl::initializeContextFromD3D11Device(device);
-#else
+#elif !defined(__APPLE__)
 				// OpenGL Context
 				cv::ogl::ocl::initializeContextFromGL();
 #endif
@@ -127,8 +129,8 @@ namespace lvk::ocl
 			else lvk::log::print("The OpenCL interop context passed all validation tests!");
 		}
 
-		// NOTE: We are making the assumption that 
-		// OBS only ever has one graphics context. 
+		// NOTE: We are making the assumption that
+		// OBS only ever has one graphics context.
 		LVK_ASSERT(gs_get_context() == s_GraphicsContext);
 		if(!Attached())
 		{
@@ -162,43 +164,49 @@ namespace lvk::ocl
 	{
 		if(!s_Supported.has_value())
 		{
+#ifdef __APPLE__
+			// No OpenCL-Metal interop available on macOS.
+			// Metal-optimized staging is used instead via OBSFrame.
+			s_Supported = false;
+#else
 			// NOTE: this check is actually relatively slow for what it does (~0.1ms)
 			if(cv::ocl::haveOpenCL())
 			{
 				auto& device = cv::ocl::Device::getDefault();
-				try 
+				try
 				{
 					// For the interop context to be supported, we must meet two conditions:
-					// 
-					// * The respective OpenCV DirectX and OpenGL APIs must be included in 
-					//   the libary compilation. This can be tested by calling the API and 
-					//   testing that no exception is generated. Volatile is used to the 
-					//   compiler from optimizing out the test calls. 
-					// 					
-					// * The OpenCL device must support the necessary interop extensions. 
-					//   This can be tested directly from the device's extension list. 
+					//
+					// * The respective OpenCV DirectX and OpenGL APIs must be included in
+					//   the libary compilation. This can be tested by calling the API and
+					//   testing that no exception is generated. Volatile is used to the
+					//   compiler from optimizing out the test calls.
+					//
+					// * The OpenCL device must support the necessary interop extensions.
+					//   This can be tested directly from the device's extension list.
 
-#ifdef _WIN32       // DirectX11 
-					
+#ifdef _WIN32       // DirectX11
+
 					volatile auto test = cv::directx::getTypeFromDXGI_FORMAT(DXGI_FORMAT_UNKNOWN);
-					
+
 					s_Supported = device.isExtensionSupported("cl_nv_d3d11_sharing")
 						       || device.isExtensionSupported("cl_khr_d3d11_sharing");
-					
+
 #else               // OpenGL
-					
+
 					// NOTE: this constructor does not invoke OpenGL texture creation.
 					volatile cv::ogl::Texture2D test;
 
 					s_Supported = device.isExtensionSupported("cl_khr_gl_sharing");
 #endif
 				}
-				catch (const std::exception& e) 
-				{ 
-					s_Supported = false; 
+				catch (const std::exception& e)
+				{
+					s_Supported = false;
 				}
 			}
 			else s_Supported = false;
+#endif
 		}
 
 		return s_Supported.value();
@@ -231,7 +239,7 @@ namespace lvk::ocl
             TryAttach();
 
 #ifdef _WIN32 // DirectX11 Interop
-		
+
 		auto texture = static_cast<ID3D11Texture2D*>(gs_texture_get_obj(src));
 
 		// Pre-validate texture format
@@ -241,8 +249,12 @@ namespace lvk::ocl
 
 		cv::directx::convertFromD3D11Texture2D(texture, dst);
 
+#elif __APPLE__
+		// Unreachable on macOS — interop is not available.
+		// Metal staging is handled directly in OBSFrame.
+		LVK_ASSERT(false);
 #else   // OpenGL Interop
-		
+
 		// Pre-validate texture format
 		const auto format = gs_texture_get_color_format(src);
 		LVK_ASSERT(format == GS_RGBA || format == GS_RGBA_UNORM);
@@ -274,7 +286,7 @@ namespace lvk::ocl
             TryAttach();
 
 #ifdef _WIN32 // DirectX11 Interop
-		
+
 		auto texture = static_cast<ID3D11Texture2D*>(gs_texture_get_obj(dst));
 
 		// Pre-validate texture format
@@ -284,8 +296,12 @@ namespace lvk::ocl
 
 		cv::directx::convertToD3D11Texture2D(src, texture);
 
+#elif __APPLE__
+		// Unreachable on macOS — interop is not available.
+		// Metal staging is handled directly in OBSFrame.
+		LVK_ASSERT(false);
 #else	// OpenGL Interop
-		
+
 		// Pre-validate texture format
 		const auto format = gs_texture_get_color_format(dst);
 		LVK_ASSERT(format == GS_RGBA || format == GS_RGBA_UNORM);

@@ -24,6 +24,7 @@
 #include "FrameIngest.hpp"
 
 #include <util/platform.h>
+#include <opencv2/core/ocl.hpp>
 
 namespace lvk
 {

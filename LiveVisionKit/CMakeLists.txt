@@ -46,7 +46,7 @@ target_link_libraries(
     Eigen3::Eigen
 )
 
-if(UNIX)
+if(UNIX AND NOT APPLE)
 # Required by opencv_highgui on Linux
 target_link_libraries(
     ${PROJECT_NAME}

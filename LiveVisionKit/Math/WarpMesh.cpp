@@ -31,6 +31,10 @@ namespace lvk
 {
 //---------------------------------------------------------------------------------------------------------------------
 
+    WarpMesh::PlatformWarpFn WarpMesh::PlatformWarp = nullptr;
+
+//---------------------------------------------------------------------------------------------------------------------
+
     WarpMesh::WarpMesh(const cv::Size& size)
         : m_MeshOffsets(size, CV_32FC2)
     {
@@ -189,7 +193,30 @@ namespace lvk
             // If our mesh is larger than 2x2 then scale it up and remap the input.
             cv::resize(m_MeshOffsets, m_WarpMap, src.size(), 0, 0, cv::INTER_LINEAR_EXACT);
             cv::multiply(m_WarpMap, motion_scaling, m_WarpMap);
+#ifdef __APPLE__
+            // Use OpenCV's native remap on macOS. Works with any channel count
+            // and avoids the FSR EASU OpenCL kernel.
+            thread_local cv::UMat identity_map;
+            if(identity_map.rows != src.rows || identity_map.cols != src.cols)
+            {
+                cv::Mat id(src.rows, src.cols, CV_32FC2);
+                for(int r = 0; r < src.rows; r++)
+                {
+                    auto* ptr = id.ptr<cv::Vec2f>(r);
+                    for(int c = 0; c < src.cols; c++)
+                        ptr[c] = {static_cast<float>(c), static_cast<float>(r)};
+                }
+                id.copyTo(identity_map);
+            }
+
+            cv::UMat absolute_map;
+            cv::add(identity_map, m_WarpMap, absolute_map);
+
+            dst.create(src.size(), src.type());
+            cv::remap(src, dst, absolute_map, cv::noArray(), cv::INTER_LINEAR, cv::BORDER_CONSTANT, background);
+#else
             lvk::remap(src, dst, m_WarpMap, background);
+#endif
         }
         else
         {
@@ -208,13 +235,23 @@ namespace lvk
                 destination[3] + m_MeshOffsets.at<cv::Point2f>(1, 1) * motion_scaling
             };
 
-            remap(
-                src,
-                dst,
-                cv::getPerspectiveTransform(destination.data(), source.data()),
-                background,
-                true
-            );
+            auto homography = cv::getPerspectiveTransform(destination.data(), source.data());
+            if(PlatformWarp && PlatformWarp(src, dst, homography, background))
+            {
+                // Platform-specific warp succeeded
+            }
+            else
+            {
+#ifdef __APPLE__
+                cv::warpPerspective(
+                    src, dst, homography, src.size(),
+                    cv::INTER_LINEAR | cv::WARP_INVERSE_MAP,
+                    cv::BORDER_CONSTANT, background
+                );
+#else
+                remap(src, dst, homography, background, true);
+#endif
+            }
         }
 
         // Update metadata.

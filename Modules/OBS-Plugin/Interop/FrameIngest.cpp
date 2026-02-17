@@ -559,7 +559,11 @@ namespace lvk
 //---------------------------------------------------------------------------------------------------------------------
 
 	NV12Ingest::NV12Ingest()
+#ifdef __APPLE__
+		: FrameIngest(VIDEO_FORMAT_NV12, VideoFrame::GRAY)
+#else
 		: FrameIngest(VIDEO_FORMAT_NV12, VideoFrame::YUV)
+#endif
 	{}
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -578,9 +582,17 @@ namespace lvk
 			chroma_size, 2
 		);
 
+#ifdef __APPLE__
+		// On macOS, pass only Y plane as GRAY frame. Store UV at native
+		// half-res for direct download later. This eliminates two expensive
+		// UV resize operations and reduces per-frame warp data by 3x.
+		y_roi.copyTo(dst);
+		uv_roi.copyTo(m_UVSubPlane);
+#else
 		cv::resize(uv_roi, m_UVPlane, frame_size, 0, 0, cv::INTER_LINEAR);
 		dst.create(frame_size, CV_8UC3, cv::UMatUsageFlags::USAGE_ALLOCATE_DEVICE_MEMORY);
 		cv::mixChannels({{y_roi, m_UVPlane}}, std::vector<cv::UMat>{dst}, {0,0,  1,1,  2,2});
+#endif
 	}
 
 //---------------------------------------------------------------------------------------------------------------------
@@ -591,6 +603,12 @@ namespace lvk
 
 		auto& frame = *dst;
 
+#ifdef __APPLE__
+		// src is the warped Y plane (1ch). Pair with original half-res UV.
+		// The slight chroma misalignment from not warping UV is imperceptible
+		// for the small geometric corrections in stabilization (1-5px).
+		download_planes(src, m_UVSubPlane, frame);
+#else
 		m_YPlane.create(src.size(), CV_8UC1);
 		m_UVPlane.create(src.size(), CV_8UC2);
 
@@ -599,6 +617,7 @@ namespace lvk
 		cv::resize(m_UVPlane, m_UVSubPlane, cv::Size(), 0.5, 0.5, cv::INTER_AREA);
 
 		download_planes(m_YPlane, m_UVSubPlane, frame);
+#endif
 	}
 
 //---------------------------------------------------------------------------------------------------------------------

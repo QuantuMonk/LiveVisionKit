@@ -25,6 +25,10 @@ namespace lvk
 
 //---------------------------------------------------------------------------------------------------------------------
 
+    FeatureDetector::PlatformDetectFn FeatureDetector::PlatformDetect = nullptr;
+
+//---------------------------------------------------------------------------------------------------------------------
+
 	constexpr int FAST_MIN_THRESHOLD = 10;
 	constexpr int FAST_MAX_THRESHOLD = 250;
 	constexpr int FAST_THRESHOLD_STEP = 5.0f;
@@ -127,11 +131,23 @@ namespace lvk
                 m_FASTFeatureBuffer.clear();
 
                 // Detect features in this region.
-                m_FASTDetector->setThreshold(threshold);
-                if(frame.isMat())
-                    m_FASTDetector->detect(frame.getMat()(bounds), m_FASTFeatureBuffer);
+                if(PlatformDetect)
+                {
+                    cv::Mat roi;
+                    if(frame.isMat())
+                        roi = frame.getMat()(bounds);
+                    else
+                        roi = frame.getUMat()(bounds).getMat(cv::ACCESS_READ);
+                    PlatformDetect(roi, threshold, m_FASTFeatureBuffer);
+                }
                 else
-                    m_FASTDetector->detect(frame.getUMat()(bounds), m_FASTFeatureBuffer);
+                {
+                    m_FASTDetector->setThreshold(threshold);
+                    if(frame.isMat())
+                        m_FASTDetector->detect(frame.getMat()(bounds), m_FASTFeatureBuffer);
+                    else
+                        m_FASTDetector->detect(frame.getUMat()(bounds), m_FASTFeatureBuffer);
+                }
 
                 // Process the features through the suppression grid for further non-maximal suppression.
                 // NOTE: user can use class id integer when propagating to prioritize features.

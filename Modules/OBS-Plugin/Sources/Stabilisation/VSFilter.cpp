@@ -257,25 +257,23 @@ namespace lvk
             if(subsystem == L(PROP_SUBSYSTEM_FIELD))
             {
                 stab_settings.detection_resolution = {480, 270};
+                stab_settings.max_feature_density = 0.12f;
+                stab_settings.min_feature_density = 0.06f;
                 stab_settings.acceptance_threshold = 10.0f;
                 stab_settings.track_local_motions = true;
                 stab_settings.motion_resolution = {16, 16};
                 stab_settings.detection_regions = {2, 2};
-
-                stab_settings.max_feature_density = 0.12f;
-                stab_settings.min_feature_density = 0.06f;
                 stab_settings.accumulation_rate = 3.0f;
             }
             else
             {
                 stab_settings.detection_resolution = {480, 270};
+                stab_settings.max_feature_density = 0.12f;
+                stab_settings.min_feature_density = 0.04f;
                 stab_settings.acceptance_threshold = 3.0f;
                 stab_settings.track_local_motions = false;
                 stab_settings.motion_resolution = {2, 2};
                 stab_settings.detection_regions = {2, 1};
-
-                stab_settings.max_feature_density = 0.12f;
-                stab_settings.min_feature_density = 0.04f;
                 stab_settings.accumulation_rate = 3.0f;
             }
 

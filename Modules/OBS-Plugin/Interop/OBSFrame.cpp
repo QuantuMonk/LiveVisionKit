@@ -19,6 +19,9 @@
 
 #include "InteropContext.hpp"
 #include "Utility/ScopedProfiler.hpp"
+#ifdef __APPLE__
+#include "MetalHelper.hpp"
+#endif
 
 namespace lvk
 {
@@ -141,6 +144,18 @@ namespace lvk
             lvk::ocl::InteropContext::Export(m_ExportBuffer, m_ExportTexture);
             gs_copy_texture(texture, m_ExportTexture);
         }
+#ifdef __APPLE__
+        else if(lvk::metal::Available())
+        {
+            // Metal-optimized staging via shared memory buffer
+            viewAsFormat(m_ExportBuffer, VideoFrame::RGBA);
+
+            cv::Mat cpu_mat;
+            m_ExportBuffer.copyTo(cpu_mat);
+
+            lvk::metal::ExportTexture(cpu_mat, gs_texture_get_obj(texture));
+        }
+#endif
         else
         {
             prepare_texture(
@@ -202,6 +217,17 @@ namespace lvk
 
             format = VideoFrame::RGBA;
 		}
+#ifdef __APPLE__
+		else if(lvk::metal::Available())
+		{
+			// Metal-optimized staging via shared memory buffer
+			cv::Mat cpu_mat;
+			lvk::metal::ImportTexture(gs_texture_get_obj(texture), cpu_mat);
+
+			cpu_mat.copyTo(*this);
+			format = VideoFrame::RGBA;
+		}
+#endif
 		else
 		{
             uint8_t* mapped_ptr = m_ReadBuffer.map(texture);
@@ -242,8 +268,10 @@ namespace lvk
                 m_ExportTexture,
                 width,
                 height,
-#ifdef _WIN32 
+#ifdef _WIN32
 			GS_RGBA_UNORM, // DirectX
+#elif __APPLE__
+                GS_RGBA, // Metal
 #else
                 GS_RGBA, // OpenGL
 #endif

@@ -18,6 +18,7 @@
 #pragma once
 
 #include <opencv2/opencv.hpp>
+#include <functional>
 
 #include "Utility/Configurable.hpp"
 #include "Data/SpatialMap.hpp"
@@ -40,6 +41,14 @@ namespace lvk
 	class FeatureDetector final : public Configurable<FeatureDetectorSettings>
 	{
 	public:
+
+        // Platform-specific FAST detection (replaces OpenCV's OpenCL path).
+        // image: CV_8UC1 ROI sub-image, threshold: FAST threshold, keypoints: output
+        using PlatformDetectFn = std::function<void(
+            const cv::Mat& image, int threshold,
+            std::vector<cv::KeyPoint>& keypoints
+        )>;
+        static PlatformDetectFn PlatformDetect;
 
 		explicit FeatureDetector(const FeatureDetectorSettings& settings = {});
 

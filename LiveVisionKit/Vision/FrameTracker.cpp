@@ -27,6 +27,10 @@ namespace lvk
 
 //---------------------------------------------------------------------------------------------------------------------
 
+    FrameTracker::PlatformOpticalFlowFn FrameTracker::PlatformOpticalFlow = nullptr;
+
+//---------------------------------------------------------------------------------------------------------------------
+
     // NOTE: if you set the window size to less than 9x9, OpenCV will
     // run it on the CPU, leading to a large increase in CPU usage in
     // exchange for it running much faster than the GPU version.
@@ -137,13 +141,26 @@ namespace lvk
             m_TrackedPoints.emplace_back(feature.pt);
 
 		// Match tracking points.
-        m_OpticalTracker->calc(
-            m_PreviousFrame,
-            m_CurrentFrame,
-            m_TrackedPoints,
-            m_MatchedPoints,
-            m_MatchStatus
-        );
+        if(PlatformOpticalFlow)
+        {
+            PlatformOpticalFlow(
+                m_PreviousFrame.getMat(cv::ACCESS_READ),
+                m_CurrentFrame.getMat(cv::ACCESS_READ),
+                m_TrackedPoints,
+                m_MatchedPoints,
+                m_MatchStatus
+            );
+        }
+        else
+        {
+            m_OpticalTracker->calc(
+                m_PreviousFrame,
+                m_CurrentFrame,
+                m_TrackedPoints,
+                m_MatchedPoints,
+                m_MatchStatus
+            );
+        }
 
         // Filter out unmatched points
         fast_filter(m_TrackedFeatures, m_TrackedPoints, m_MatchedPoints, m_MatchStatus);
@@ -239,7 +256,8 @@ namespace lvk
             const cv::Point2f& dst_point = matched_points[i];
 
             // Resolve the mesh vertices surrounding the feature.
-            cv::Point k00 = mesh_grid.key_of(src_point);
+            const auto sk = mesh_grid.key_of(src_point);
+            cv::Point k00(static_cast<int>(sk.x), static_cast<int>(sk.y));
             k00.x = std::clamp(k00.x, 0, grid_size.width);
             k00.y = std::clamp(k00.y, 0, grid_size.height);
             const cv::Point k11 = k00 + 1;

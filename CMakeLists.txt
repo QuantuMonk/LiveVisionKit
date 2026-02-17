@@ -1,9 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
 
-if(APPLE)
-    message(FATAL_ERROR "Apple systems are not supported!")
-endif()
-
 set(MI "   ") # Message indents
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER "CMakeTargets")
@@ -48,7 +44,7 @@ else()
 endif()
 
 # If we are on Linux, we also need to load QT for OpenCV
-if(UNIX)
+if(UNIX AND NOT APPLE)
     find_package(Qt5 REQUIRED Core Gui Widgets Test Concurrent OpenGL)
 endif()
 

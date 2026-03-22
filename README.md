@@ -3,6 +3,7 @@
 [![Releases](https://img.shields.io/github/downloads/Crowsinc/LiveVisionKit/total)](https://github.com/Crowsinc/LiveVisionKit/releases/latest)
 ![Windows](https://img.shields.io/badge/Windows-%20)
 ![Linux](https://img.shields.io/badge/Linux-%20)
+![macOS](https://img.shields.io/badge/macOS-%20)
 
 ---------------
 
@@ -18,6 +19,7 @@ LiveVisionKit (LVK) is a set of real-time video processing filters for manipulat
 - **Support & Development Discord**: https://discord.gg/8azsNh6rsX
 - **Filter Wiki:** https://github.com/Crowsinc/LiveVisionKit/wiki
 - **Build Instructions:** https://github.com/Crowsinc/LiveVisionKit/wiki/Build-Guide
+- **macOS Build Guide:** [BUILD_MACOS.md](BUILD_MACOS.md)
 - **Share Test Videos:** https://forms.gle/9qWKxBfEJ2ChcYpR8 
 - **Issue/Bug Reporting:** Please use the [issues tab](https://github.com/Crowsinc/LiveVisionKit/issues).
 

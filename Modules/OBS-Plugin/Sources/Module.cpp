@@ -165,27 +165,15 @@ bool obs_module_load()
 		lvk::log::print_block("Metal Warp: Initialized");
 	}
 
-	// Initialize native Metal tracking (FAST + optical flow).
-	// Bypasses the deprecated OpenCL→Metal translation layer entirely.
+	// NOTE: Metal tracking (FAST + optical flow) is available but disabled.
+	// For sparse feature workloads (~800 keypoints at 480x270), the three
+	// GPU sync stalls (memcpy up, waitUntilCompleted, memcpy back) cost more
+	// than OpenCV's SIMD-optimized CPU path. Only the perspective warp benefits
+	// from Metal — it's a dense, full-resolution operation where GPU parallelism
+	// outweighs the sync overhead.
 	if(lvk::metal::InitTracking())
 	{
-		lvk::FeatureDetector::PlatformDetect = [](
-			const cv::Mat& image, int threshold,
-			std::vector<cv::KeyPoint>& keypoints
-		) {
-			lvk::metal::FastDetect(image, threshold, keypoints);
-		};
-
-		lvk::FrameTracker::PlatformOpticalFlow = [](
-			const cv::Mat& prevImg, const cv::Mat& nextImg,
-			const std::vector<cv::Point2f>& prevPts,
-			std::vector<cv::Point2f>& nextPts,
-			std::vector<uchar>& status
-		) {
-			lvk::metal::OpticalFlowLK(prevImg, nextImg, prevPts, nextPts, status);
-		};
-
-		lvk::log::print_block("Metal Tracking: Initialized");
+		lvk::log::print_block("Metal Tracking: Available (using CPU path for lower latency)");
 	}
 #endif
 
@@ -200,8 +188,6 @@ void obs_module_unload()
 		lvk::ocl::InteropContext::Release();
 
 #ifdef __APPLE__
-	lvk::FeatureDetector::PlatformDetect = nullptr;
-	lvk::FrameTracker::PlatformOpticalFlow = nullptr;
 	lvk::WarpMesh::PlatformWarp = nullptr;
 	lvk::metal::ReleaseTracking();
 	lvk::metal::ReleaseWarp();

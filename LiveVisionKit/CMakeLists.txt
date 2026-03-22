@@ -41,8 +41,8 @@ target_link_libraries(
     opencv_video
     opencv_imgproc
     opencv_calib3d
-    opencv_highgui
     opencv_features2d
+    $<$<NOT:$<BOOL:${APPLE}>>:opencv_highgui>
     Eigen3::Eigen
 )
 

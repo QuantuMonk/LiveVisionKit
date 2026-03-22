@@ -167,7 +167,8 @@ namespace lvk
 		if(m_Source == nullptr || input_frame == nullptr)
 			return input_frame;
 
-		auto& buffer = fetch_cache().frame_buffer;
+		auto& cache = fetch_cache();
+		auto& buffer = cache.write_buffer();
 
 		// If we are at the start of a new chain, upload the frame to the frame buffer.
 		// If the upload fails, because the frame format isn't supported, then we will
@@ -185,11 +186,48 @@ namespace lvk
 				disable();
 				return input_frame;
 			}
+
+			// Lazily compute frame budget from source FPS on first frame.
+			if(m_FrameBudgetNs == 0)
+			{
+				obs_video_info video_info = {};
+				if(obs_get_video_info(&video_info) && video_info.fps_num > 0)
+				{
+					m_FrameBudgetNs = static_cast<uint64_t>(
+						1000000000.0 * static_cast<double>(video_info.fps_den)
+						              / static_cast<double>(video_info.fps_num)
+					);
+				}
+			}
 		}
 
 		m_FrameFormat = buffer.format;
 		m_TickTimer.tick();
+
+		const uint64_t filter_start = os_gettime_ns();
 		filter(buffer);
+		const uint64_t filter_time = os_gettime_ns() - filter_start;
+
+		// Track frame timing statistics.
+		m_TotalFrames++;
+		m_AvgFrameTimeNs += (static_cast<double>(filter_time) - m_AvgFrameTimeNs) / static_cast<double>(m_TotalFrames);
+
+		if(filter_time > m_MaxFrameTimeNs)
+			m_MaxFrameTimeNs = filter_time;
+
+		if(m_FrameBudgetNs > 0 && filter_time > m_FrameBudgetNs)
+		{
+			m_OverBudgetFrames++;
+			log::warn(
+				"\'%s\' filter exceeded frame budget: %.2fms / %.2fms (%.1f%% over budget, %llu/%llu frames late)",
+				obs_source_get_name(m_Context),
+				static_cast<double>(filter_time) / 1000000.0,
+				static_cast<double>(m_FrameBudgetNs) / 1000000.0,
+				(static_cast<double>(filter_time) / static_cast<double>(m_FrameBudgetNs) - 1.0) * 100.0,
+				static_cast<unsigned long long>(m_OverBudgetFrames),
+				static_cast<unsigned long long>(m_TotalFrames)
+			);
+		}
 
 		auto output_frame = match_async_frame(buffer, input_frame);
 		if(output_frame == nullptr)
@@ -197,9 +235,12 @@ namespace lvk
 
 		// If the next filter is not a vision filter, then we need to save the
 		// frame buffer back into the OBS frame for the non-vision filter.
+		// Swap the double buffer so the output is always a complete frame.
 		if(is_vision_filter_chain_end())
 		{
-			if(!buffer.to_obs_frame(output_frame))
+			cache.swap();
+
+			if(!cache.read_buffer().to_obs_frame(output_frame))
 			{
 				log::error(
 					"\'%s\' tried to download its frame buffer to an unsupported video stream! (%s)",
@@ -308,13 +349,14 @@ namespace lvk
 			m_HybridRender = true;
 			hybrid_render(nullptr);
 
-			// m_HybridRender is set to false if hybrid_render() was not 
-			// properly overwritten, meaning the filter is misconfigured. 
+			// m_HybridRender is set to false if hybrid_render() was not
+			// properly overwritten, meaning the filter is misconfigured.
 			LVK_ASSERT(m_HybridRender);
 			return;
 		}
 
-		OBSFrame& buffer = fetch_cache().frame_buffer;
+		auto& cache = fetch_cache();
+		OBSFrame& buffer = cache.write_buffer();
 		bool is_chain_start = false, is_chain_end = false;
 
 		// Render to the frame buffer if we are at the start of a new chain,
@@ -335,27 +377,66 @@ namespace lvk
 					obs_source_get_name(m_Context)
 				);
 			}
+
+			// Lazily compute frame budget from source FPS on first frame.
+			if(m_FrameBudgetNs == 0)
+			{
+				obs_video_info video_info = {};
+				if(obs_get_video_info(&video_info) && video_info.fps_num > 0)
+				{
+					m_FrameBudgetNs = static_cast<uint64_t>(
+						1000000000.0 * static_cast<double>(video_info.fps_den)
+						              / static_cast<double>(video_info.fps_num)
+					);
+				}
+			}
 		}
 		else obs_source_skip_video_filter(m_Context);
 
-		// Here we are travelling back down the filter chain so 
-		// perform filtering on the buffer's captured frame, if any. 
+		// Here we are travelling back down the filter chain so
+		// perform filtering on the buffer's captured frame, if any.
 		if(!buffer.empty())
 		{
 			m_FrameFormat = buffer.format;
 			m_TickTimer.tick();
+
+			const uint64_t filter_start = os_gettime_ns();
 			filter(buffer);
+			const uint64_t filter_time = os_gettime_ns() - filter_start;
+
+			// Track frame timing statistics.
+			m_TotalFrames++;
+			m_AvgFrameTimeNs += (static_cast<double>(filter_time) - m_AvgFrameTimeNs) / static_cast<double>(m_TotalFrames);
+
+			if(filter_time > m_MaxFrameTimeNs)
+				m_MaxFrameTimeNs = filter_time;
+
+			if(m_FrameBudgetNs > 0 && filter_time > m_FrameBudgetNs)
+			{
+				m_OverBudgetFrames++;
+				log::warn(
+					"\'%s\' filter exceeded frame budget: %.2fms / %.2fms (%.1f%% over budget, %llu/%llu frames late)",
+					obs_source_get_name(m_Context),
+					static_cast<double>(filter_time) / 1000000.0,
+					static_cast<double>(m_FrameBudgetNs) / 1000000.0,
+					(static_cast<double>(filter_time) / static_cast<double>(m_FrameBudgetNs) - 1.0) * 100.0,
+					static_cast<unsigned long long>(m_OverBudgetFrames),
+					static_cast<unsigned long long>(m_TotalFrames)
+				);
+			}
 
 			// Frame was captured by the filter (probably to introduce delay).
 			if(buffer.empty())
 				return;
 
 			// If this is the last filter in the vision filter chain,
-			// then render out the buffer for the non-vision filters. 
+			// then swap the double buffer and render from the completed frame.
 			if(is_chain_end = is_vision_filter_chain_end(); is_chain_end)
 			{
-				prepare_render_buffer(buffer.width, buffer.height);
-				buffer.to_obs_texture(m_RenderBuffer);
+				cache.swap();
+				auto& output = cache.read_buffer();
+				prepare_render_buffer(output.width, output.height);
+				output.to_obs_texture(m_RenderBuffer);
 				hybrid_render(m_RenderBuffer);
 			}
 		}
@@ -567,6 +648,27 @@ namespace lvk
 	VisionFilter::SourceCache::SourceCache()
 		: refs(1)
 	{}
+
+//---------------------------------------------------------------------------------------------------------------------
+
+	OBSFrame& VisionFilter::SourceCache::write_buffer()
+	{
+		return buffers[write_index];
+	}
+
+//---------------------------------------------------------------------------------------------------------------------
+
+	OBSFrame& VisionFilter::SourceCache::read_buffer()
+	{
+		return buffers[1 - write_index];
+	}
+
+//---------------------------------------------------------------------------------------------------------------------
+
+	void VisionFilter::SourceCache::swap()
+	{
+		write_index = 1 - write_index;
+	}
 	
 //---------------------------------------------------------------------------------------------------------------------
 

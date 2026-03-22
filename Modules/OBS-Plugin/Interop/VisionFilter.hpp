@@ -60,8 +60,13 @@ namespace lvk
 
 		struct SourceCache
 		{
-			OBSFrame frame_buffer;
+			OBSFrame buffers[2];
+			uint8_t write_index = 0;
 			uint32_t refs;
+
+			OBSFrame& write_buffer();
+			OBSFrame& read_buffer();
+			void swap();
 
 			SourceCache();
 		};
@@ -100,6 +105,13 @@ namespace lvk
 		VideoFrame::Format m_FrameFormat = VideoFrame::UNKNOWN;
 		std::deque<std::pair<obs_source_frame*, size_t>> m_AsyncFrameQueue;
         std::thread::id m_GraphicsThread;
+
+		// Frame timing monitoring
+		uint64_t m_FrameBudgetNs = 0;
+		uint64_t m_MaxFrameTimeNs = 0;
+		uint64_t m_TotalFrames = 0;
+		uint64_t m_OverBudgetFrames = 0;
+		double m_AvgFrameTimeNs = 0.0;
 	};
 
 }

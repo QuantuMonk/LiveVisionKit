@@ -177,3 +177,41 @@ This eliminates all CPU staging and OpenCL translation. Would require reimplemen
 - `Scripts/build_mac.sh`
 - `Scripts/install_mac.sh`
 - `Scripts/setup_mac.sh`
+
+---
+
+## Session 2: Frame Tearing Investigation & Fixes
+
+### Problem
+
+Viewers reported intermittent screen/frame tearing during streams using the stabilization filter on macOS.
+
+### Root Cause Analysis
+
+1. **120FPS OBS configuration is the primary cause.** The stabilization filter is fully greedy — it processes every frame OBS delivers with no pacing or skipping logic. At 120FPS, OBS delivers a frame every 8.33ms, but the Metal stabilization pipeline needs ~17ms per frame. The filter is receiving frames 2x faster than it can process them, causing irregular frame delivery to the encoder and visible tearing for viewers.
+
+2. **Metal command batching is not possible.** All 5 `waitUntilCompleted` calls in MetalHelper.mm are necessary due to strict sequential data dependencies within each frame: FastDetect → (keypoints) → OpticalFlowLK → (matched points) → CPU motion estimation → (homography) → PerspectiveWarp. Each operation's output is the next operation's input.
+
+3. **The filter has zero frame rate awareness.** `StabilizationFilter::filter()` tracks, queues, and warps every incoming frame. `PathSmoother` uses a fixed predictive sample count (not a target frame rate). `FrameTracker` has no rate adaptation. `StreamBuffer` is a fixed-capacity circular buffer for smoothing history, not rate control.
+
+### Changes Made
+
+**`VisionFilter.hpp`** — Two changes:
+
+1. **Double-buffered SourceCache**: Replaced single `OBSFrame frame_buffer` with `OBSFrame buffers[2]`, `uint8_t write_index`, and `write_buffer()`/`read_buffer()`/`swap()` methods. The write buffer is used during processing; swap occurs at chain end; the read buffer (always a complete frame) is used for output.
+
+2. **Frame timing members**: Added `m_FrameBudgetNs`, `m_MaxFrameTimeNs`, `m_TotalFrames`, `m_OverBudgetFrames`, `m_AvgFrameTimeNs` for runtime monitoring.
+
+**`VisionFilter.cpp`** — Three changes:
+
+1. **Double-buffered output** in both `process()` (async path) and `render()` (sync path): Filters process into `cache.write_buffer()`. At `is_vision_filter_chain_end()`, `cache.swap()` is called and output is downloaded/rendered from `cache.read_buffer()`. This ensures the output buffer always contains a fully-processed frame.
+
+2. **Frame time monitoring** in both `process()` and `render()`: Wraps `filter()` calls with `os_gettime_ns()` timing. Computes frame budget from OBS FPS settings on first frame. Logs warnings via OBS `blog()` when budget is exceeded, including actual/budget time, percentage over, and cumulative late-frame ratio.
+
+3. **SourceCache methods**: Added `write_buffer()`, `read_buffer()`, and `swap()` implementations.
+
+### Recommendations (Not Yet Implemented)
+
+- **Set OBS to 60FPS instead of 120FPS.** The extra frames add 2x processing load with zero stabilization quality benefit. Tracking quality is determined by feature distribution at detection resolution (480x270), not by temporal sample rate.
+- **Frame budget cap**: When running at >60FPS, the budget should be capped at 60FPS (16.67ms) since the stabilization pipeline cannot sustain higher rates on current hardware. (Edit was started but deferred.)
+- **Frame time budget-based skipping (option C)**: If processing exceeds the frame budget, skip expensive operations and reuse the previous frame's motion estimate. Deferred pending testing with the monitoring data.

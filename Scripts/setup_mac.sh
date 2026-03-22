@@ -9,6 +9,10 @@ while getopts "c:" args; do
     esac
 done
 
+# Detect host architecture (arm64 on Apple Silicon, x86_64 on Intel)
+arch=$(uname -m)
+echo "Building for architecture: ${arch}"
+
 # Create main paths
 scripts_path=$(cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd)
 deps_path="${scripts_path}/../Dependencies"
@@ -50,7 +54,7 @@ cd "$opencv_build_path"
 
 # Run CMake configuration
 cmake -DCMAKE_BUILD_TYPE="$config" \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 \
+      -DCMAKE_OSX_ARCHITECTURES="$arch" \
       -DBUILD_SHARED_LIBS=OFF \
       -DENABLE_LTO=ON \
       -DCV_TRACE=OFF \
@@ -122,7 +126,7 @@ cd "$obs_studio_build_path"
 
 # Run CMake configuration
 cmake -DCMAKE_BUILD_TYPE="$config" \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 \
+      -DCMAKE_OSX_ARCHITECTURES="$arch" \
       -DDISABLE_UI=ON \
       -DENABLE_UI=OFF \
       -DBUILD_BROWSER=OFF \

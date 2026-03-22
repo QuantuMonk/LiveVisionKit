@@ -22,6 +22,9 @@ while getopts "peic:" args; do
     esac
 done
 
+# Detect host architecture (arm64 on Apple Silicon, x86_64 on Intel)
+arch=$(uname -m)
+
 # Create main paths
 scripts_path=$(cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd)
 project_path="${scripts_path}/.."
@@ -53,7 +56,7 @@ fi
 
 # Run LVK CMake configuration
 cmake -DCMAKE_BUILD_TYPE="$config" \
-      -DCMAKE_OSX_ARCHITECTURES=arm64 \
+      -DCMAKE_OSX_ARCHITECTURES="$arch" \
       -DBUILD_OBS_PLUGIN="$build_plugin" \
       -DBUILD_VIDEO_EDITOR="$build_editor" \
       -DOBS_PLUGIN_AUTO_INSTALL="$install_plugin" \

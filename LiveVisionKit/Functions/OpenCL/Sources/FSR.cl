@@ -52,51 +52,64 @@ R"(
 // So these match up well with the half approximations.
 //======================================================================================================================
 
-float APrxLoSqrtF1(float a){return as_float((as_uint(a) >> 1) + (uint)(0x1fbc4639));} 
-float2 APrxLoSqrtF2(float2 a){return as_float2((as_uint2(a) >> 1) + (uint2)(0x1fbc4639));} 
-float3 APrxLoSqrtF3(float3 a){return as_float3((as_uint3(a) >> 1) + (uint3)(0x1fbc4639));} 
-float4 APrxLoSqrtF4(float4 a){return as_float4((as_uint4(a) >> 1) + (uint4)(0x1fbc4639));} 
+// Newer ROCm/LLVM splits each __kernel into its own compile unit and emits non-kernel
+// functions with hidden visibility, so any helper that doesn't get inlined fails to
+// link (ld.lld: undefined hidden symbol). Force inlining on every helper.
+#if defined(__has_attribute)
+  #if __has_attribute(always_inline)
+    #define LVK_INLINE __attribute__((always_inline))
+  #else
+    #define LVK_INLINE
+  #endif
+#else
+  #define LVK_INLINE
+#endif
 
-float APrxLoRsqF1(float a){return as_float((uint)(0x5f347d74) - (as_uint(a) >> 1));}
-float2 APrxLoRsqF2(float2 a){return as_float2((uint2)(0x5f347d74) - (as_uint2(a) >> 1));}
-float3 APrxLoRsqF3(float3 a){return as_float3((uint3)(0x5f347d74) - (as_uint3(a) >> 1));}
-float4 APrxLoRsqF4(float4 a){return as_float4((uint4)(0x5f347d74) - (as_uint4(a) >> 1));}
+LVK_INLINE float APrxLoSqrtF1(float a){return as_float((as_uint(a) >> 1) + (uint)(0x1fbc4639));}
+LVK_INLINE float2 APrxLoSqrtF2(float2 a){return as_float2((as_uint2(a) >> 1) + (uint2)(0x1fbc4639));}
+LVK_INLINE float3 APrxLoSqrtF3(float3 a){return as_float3((as_uint3(a) >> 1) + (uint3)(0x1fbc4639));}
+LVK_INLINE float4 APrxLoSqrtF4(float4 a){return as_float4((as_uint4(a) >> 1) + (uint4)(0x1fbc4639));}
 
-float APrxLoRcpF1(float a){return as_float((uint)(0x7ef07ebb) - as_uint(a));}
-float2 APrxLoRcpF2(float2 a){return as_float2((uint2)(0x7ef07ebb) - as_uint2(a));}
-float3 APrxLoRcpF3(float3 a){return as_float3((uint3)(0x7ef07ebb) - as_uint3(a));}
-float4 APrxLoRcpF4(float4 a){return as_float4((uint4)(0x7ef07ebb) - as_uint4(a));}
+LVK_INLINE float APrxLoRsqF1(float a){return as_float((uint)(0x5f347d74) - (as_uint(a) >> 1));}
+LVK_INLINE float2 APrxLoRsqF2(float2 a){return as_float2((uint2)(0x5f347d74) - (as_uint2(a) >> 1));}
+LVK_INLINE float3 APrxLoRsqF3(float3 a){return as_float3((uint3)(0x5f347d74) - (as_uint3(a) >> 1));}
+LVK_INLINE float4 APrxLoRsqF4(float4 a){return as_float4((uint4)(0x5f347d74) - (as_uint4(a) >> 1));}
 
-float APrxMedRcpF1(float a) {float b = as_float((uint)(0x7ef19fff) - as_uint(a));return b*(-b*a+2.0f);}
-float2 APrxMedRcpF2(float2 a){float2 b = as_float2((uint2)(0x7ef19fff) - as_uint2(a)); return b*(-b*a+(float2)(2.0f));}
-float3 APrxMedRcpF3(float3 a){float3 b = as_float3((uint3)(0x7ef19fff) - as_uint3(a)); return b*(-b*a+(float3)(2.0f));}
-float4 APrxMedRcpF4(float4 a){float4 b = as_float4((uint4)(0x7ef19fff) - as_uint4(a)); return b*(-b*a+(float4)(2.0f));}
+LVK_INLINE float APrxLoRcpF1(float a){return as_float((uint)(0x7ef07ebb) - as_uint(a));}
+LVK_INLINE float2 APrxLoRcpF2(float2 a){return as_float2((uint2)(0x7ef07ebb) - as_uint2(a));}
+LVK_INLINE float3 APrxLoRcpF3(float3 a){return as_float3((uint3)(0x7ef07ebb) - as_uint3(a));}
+LVK_INLINE float4 APrxLoRcpF4(float4 a){return as_float4((uint4)(0x7ef07ebb) - as_uint4(a));}
+
+LVK_INLINE float APrxMedRcpF1(float a) {float b = as_float((uint)(0x7ef19fff) - as_uint(a));return b*(-b*a+2.0f);}
+LVK_INLINE float2 APrxMedRcpF2(float2 a){float2 b = as_float2((uint2)(0x7ef19fff) - as_uint2(a)); return b*(-b*a+(float2)(2.0f));}
+LVK_INLINE float3 APrxMedRcpF3(float3 a){float3 b = as_float3((uint3)(0x7ef19fff) - as_uint3(a)); return b*(-b*a+(float3)(2.0f));}
+LVK_INLINE float4 APrxMedRcpF4(float4 a){float4 b = as_float4((uint4)(0x7ef19fff) - as_uint4(a)); return b*(-b*a+(float4)(2.0f));}
 
 //======================================================================================================================
 //                                                    HELPER FUNCTIONS
 //======================================================================================================================
 
-float saturate(float x){return fmax(0.0f, fmin(1.0f, x));}
+LVK_INLINE float saturate(float x){return fmax(0.0f, fmin(1.0f, x));}
 
-float3 max4(float3 a, float3 b, float3 c, float3 d){return max(a, max(b, max(c, d)));}
-float3 min4(float3 a, float3 b, float3 c, float3 d){return min(a, min(b, min(c, d)));}
+LVK_INLINE float3 max4(float3 a, float3 b, float3 c, float3 d){return max(a, max(b, max(c, d)));}
+LVK_INLINE float3 min4(float3 a, float3 b, float3 c, float3 d){return min(a, min(b, min(c, d)));}
 
-float max4f(float a, float b, float c, float d){return max(a, max(b, max(c, d)));}
-float min4f(float a, float b, float c, float d){return min(a, min(b, min(c, d)));}
+LVK_INLINE float max4f(float a, float b, float c, float d){return max(a, max(b, max(c, d)));}
+LVK_INLINE float min4f(float a, float b, float c, float d){return min(a, min(b, min(c, d)));}
 
-uint ABfe(uint src, uint off, uint bits){uint mask = (1u << bits) - 1; return (src >> off) & mask;}
-uint ABfiM(uint src, uint ins, uint bits){uint mask = (1u << bits) - 1; return (ins & mask) | (src & (~mask));}
+LVK_INLINE uint ABfe(uint src, uint off, uint bits){uint mask = (1u << bits) - 1; return (src >> off) & mask;}
+LVK_INLINE uint ABfiM(uint src, uint ins, uint bits){uint mask = (1u << bits) - 1; return (ins & mask) | (src & (~mask));}
 
-int2 remap8x8(uint id){return convert_int2((uint2)(ABfe(id, 1u, 3u), ABfiM(ABfe(id, 3u, 3u), id, 1u)));}
-int2 remapRed8x8(uint id){return convert_int2((uint2)(ABfiM(ABfe(id,2u,3u),id,1u),ABfiM(ABfe(id,3u,3u),ABfe(id,1u,2u),2u)));}
+LVK_INLINE int2 remap8x8(uint id){return convert_int2((uint2)(ABfe(id, 1u, 3u), ABfiM(ABfe(id, 3u, 3u), id, 1u)));}
+LVK_INLINE int2 remapRed8x8(uint id){return convert_int2((uint2)(ABfiM(ABfe(id,2u,3u),id,1u),ABfiM(ABfe(id,3u,3u),ABfe(id,1u,2u),2u)));}
 
 //======================================================================================================================
 //                                    FSR - [EASU] EDGE ADAPTIVE SPATIAL UPSAMPLING
 //======================================================================================================================
 
 // Filtering for a given tap for the scalar.
-void easu_tap(float3* aC, float* aW, float2 off, float2 dir, float2 len, float lob, float clp, float3 c)
-{ 
+LVK_INLINE void easu_tap(float3* aC, float* aW, float2 off, float2 dir, float2 len, float lob, float clp, float3 c)
+{
     // Rotate offset by direction.
     float2 v;
     v.x = (off.x * ( dir.x)) + (off.y * dir.y);
@@ -128,7 +141,7 @@ void easu_tap(float3* aC, float* aW, float2 off, float2 dir, float2 len, float l
 //----------------------------------------------------------------------------------------------------------------------
 
 // Accumulate direction and length.
-void easu_accumulate(
+LVK_INLINE void easu_accumulate(
     float2* dir, float* len, float2 pp,
     bool biS, bool biT, bool biU, bool biV,
     float lA, float lB, float lC, float lD, float lE
@@ -178,7 +191,7 @@ void easu_accumulate(
 // )" R"(
 //----------------------------------------------------------------------------------------------------------------------
 
-void easu(__global uchar* src, int src_step, int src_offset, int2 src_coord, float2 sub_pixel, uchar3* dst_pixel)
+LVK_INLINE void easu(__global uchar* src, int src_step, int src_offset, int2 src_coord, float2 sub_pixel, uchar3* dst_pixel)
 {
 
     // Required pixel load ops, given that we are processing the current point 'f'.

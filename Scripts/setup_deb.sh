@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # Parse arguments
 config="Release"
@@ -34,7 +35,6 @@ sudo apt install \
      libjpeg-dev \
      libpng-dev \
      libatlas-base-dev \
-     libtbb2 \
      libtbb-dev \
      libdc1394-dev
 
@@ -78,55 +78,12 @@ cmake -DCMAKE_BUILD_TYPE="$config" \
       -DBUILD_opencv_photo=ON \
       -DBUILD_opencv_gapi=OFF \
       -DBUILD_opencv_dnn=OFF \
-      -DBUILD_opencv_ml=OFF ..
+      -DBUILD_opencv_ml=OFF \
+      -DWITH_OPENEXR=OFF ..
 
 # Compile and install OpenCV
 cmake --build . --config "$config"
 cmake --install . --prefix "./install/" --config "$config"
-
-
-# Install OBS-Studio build dependencies (modified from wiki)
-sudo apt install \
-     libmbedtls-dev \
-     libasound2-dev \
-     libavcodec-dev \
-     libavdevice-dev \
-     libavfilter-dev \
-     libavformat-dev \
-     libavutil-dev \
-     libcurl4-openssl-dev \
-     libfdk-aac-dev \
-     libfontconfig-dev \
-     libfreetype6-dev \
-     libglvnd-dev \
-     libjack-jackd2-dev \
-     libjansson-dev \
-     libluajit-5.1-dev \
-     libpulse-dev \
-     libspeexdsp-dev \
-     libswresample-dev \
-     libswscale-dev \
-     libudev-dev \
-     libv4l-dev \
-     libvlc-dev \
-     libwayland-dev \
-     libx11-dev \
-     libx264-dev \
-     libxcb-shm0-dev \
-     libxcb-xinerama0-dev \
-     libxcomposite-dev \
-     libxinerama-dev \
-     libxcb-randr0-dev \
-     libxcb-xfixes0-dev \
-     libx11-xcb-dev \
-     libxcb1-dev \
-     libxss-dev \
-     libgles2-mesa \
-     libgles2-mesa-dev \
-     libpci-dev \
-     libxkbcommon-dev \
-     python3-dev \
-     swig
 
 
 # Clone Eigen
@@ -138,7 +95,7 @@ if [ ! -d "$eigen_path" ]; then
 fi
 
 if [ ! -d "$eigen_path" ]; then
-    echo "Error! Could not clone Eigen." 
+    echo "Error! Could not clone Eigen."
     exit
 fi
 
@@ -154,40 +111,110 @@ cmake ..
 cmake --build .
 
 
-# Clone OBS-Studio
-obs_studio_version="27.2.4"
-obs_studio_path="${deps_path}/obs-studio"
-if [ ! -d "$obs_studio_path" ]; then
-    cd "$deps_path"
-    git clone -b "$obs_studio_version" --recursive https://github.com/obsproject/obs-studio.git
+# OBS-Studio: prefer the system-installed dev package over building OBS 27.2.4 from
+# source. The plugin loads into whichever obs binary the user actually runs, so
+# building against a years-old SDK invites ABI mismatches. Check for libobs's
+# CMake config (shipped by Ubuntu's obs-studio package on noble+ and by libobs-dev
+# elsewhere) and only bootstrap an in-tree OBS if it's missing.
+system_obs_cmake=""
+for candidate in \
+    "/usr/lib/x86_64-linux-gnu/cmake/libobs/libobsConfig.cmake" \
+    "/usr/lib/cmake/libobs/libobsConfig.cmake" \
+    "/usr/local/lib/x86_64-linux-gnu/cmake/libobs/libobsConfig.cmake" \
+    "/usr/local/lib/cmake/libobs/libobsConfig.cmake"
+do
+    if [ -f "$candidate" ]; then
+        system_obs_cmake="$candidate"
+        break
+    fi
+done
+
+if [ -n "$system_obs_cmake" ]; then
+    echo "Using system OBS-Studio (libobs CMake config at $system_obs_cmake)"
+    echo "Skipping OBS source clone/build. Configure LVK with -DUSE_SYSTEM_OBS=ON (default)."
+else
+    echo "System libobs CMake config not found. Falling back to building OBS-Studio from source."
+    echo "Tip: install obs-studio (which ships libobsConfig.cmake on Ubuntu noble+) or libobs-dev"
+    echo "to skip this and link against your installed OBS instead."
+
+    # Install OBS-Studio build dependencies (only needed for in-tree OBS build)
+    sudo apt install \
+         libmbedtls-dev \
+         libasound2-dev \
+         libavcodec-dev \
+         libavdevice-dev \
+         libavfilter-dev \
+         libavformat-dev \
+         libavutil-dev \
+         libcurl4-openssl-dev \
+         libfdk-aac-dev \
+         libfontconfig-dev \
+         libfreetype6-dev \
+         libglvnd-dev \
+         libjack-jackd2-dev \
+         libjansson-dev \
+         libluajit-5.1-dev \
+         libpulse-dev \
+         libspeexdsp-dev \
+         libswresample-dev \
+         libswscale-dev \
+         libudev-dev \
+         libv4l-dev \
+         libvlc-dev \
+         libwayland-dev \
+         libx11-dev \
+         libx264-dev \
+         libxcb-shm0-dev \
+         libxcb-xinerama0-dev \
+         libxcomposite-dev \
+         libxinerama-dev \
+         libxcb-randr0-dev \
+         libxcb-xfixes0-dev \
+         libx11-xcb-dev \
+         libxcb1-dev \
+         libxss-dev \
+         libgles2-mesa \
+         libgles2-mesa-dev \
+         libpci-dev \
+         libxkbcommon-dev \
+         python3-dev \
+         swig
+
+    # Clone OBS-Studio
+    obs_studio_version="27.2.4"
+    obs_studio_path="${deps_path}/obs-studio"
+    if [ ! -d "$obs_studio_path" ]; then
+        cd "$deps_path"
+        git clone -b "$obs_studio_version" --recursive https://github.com/obsproject/obs-studio.git
+    fi
+
+    if [ ! -d "$obs_studio_path" ]; then
+        echo "Error! Could not clone OBS-Studio."
+        exit
+    fi
+
+
+    # Create build folder
+    obs_studio_build_path="${obs_studio_path}/build"
+    if [ ! -d "$obs_studio_build_path" ]; then
+        mkdir "$obs_studio_build_path"
+    fi
+    cd "$obs_studio_build_path"
+
+    # Run CMake configuration
+    cmake -DCMAKE_BUILD_TYPE="$config" \
+          -DDISABLE_UI=ON \
+          -DENABLE_UI=OFF \
+          -DBUILD_BROWSER=OFF \
+          -DBUILD_VST=OFF \
+          -DENABLE_SCRIPTING=OFF \
+          -DENABLE_PIPEWIRE=OFF \
+          ..
+
+    # Compile and install OBS-Studio
+    cmake --build . --config "$config"
+    cmake --install . --prefix "./install/" --config "$config"
 fi
-
-if [ ! -d "$obs_studio_path" ]; then
-    echo "Error! Could not clone OBS-Studio." 
-    exit
-fi
-
-
-# Create build folder
-obs_studio_build_path="${obs_studio_path}/build"
-if [ ! -d "$obs_studio_build_path" ]; then
-    mkdir "$obs_studio_build_path"
-fi
-cd "$obs_studio_build_path"
-
-# Run CMake configuration
-cmake -DCMAKE_BUILD_TYPE="$config" \
-      -DDISABLE_UI=ON \
-      -DENABLE_UI=OFF \
-      -DBUILD_BROWSER=OFF \
-      -DBUILD_VST=OFF \
-      -DENABLE_SCRIPTING=OFF \
-      -DENABLE_PIPEWIRE=OFF \
-      ..
-
-# Compile and install OBS-Studio
-cmake --build . --config "$config"
-cmake --install . --prefix "./install/" --config "$config"
 
 
 

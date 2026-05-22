@@ -117,6 +117,12 @@ namespace lvk
         LVK_ASSERT(frame.isMat() || frame.isUMat());
 		LVK_ASSERT(frame.type() == CV_8UC1);
 
+        // Force CPU FAST: OpenCV's OpenCL fast.cl fails to link under newer ROCm
+        // (cornerScore emitted as hidden symbol). Download UMat once per detect().
+        const cv::Mat detection_frame = frame.isMat()
+            ? frame.getMat()
+            : frame.getUMat().getMat(cv::ACCESS_READ);
+
 		// Detect new features in the detection zones
 		for(auto& [coord, region] : m_DetectionRegions)
 		{
@@ -128,10 +134,7 @@ namespace lvk
 
                 // Detect features in this region.
                 m_FASTDetector->setThreshold(threshold);
-                if(frame.isMat())
-                    m_FASTDetector->detect(frame.getMat()(bounds), m_FASTFeatureBuffer);
-                else
-                    m_FASTDetector->detect(frame.getUMat()(bounds), m_FASTFeatureBuffer);
+                m_FASTDetector->detect(detection_frame(bounds), m_FASTFeatureBuffer);
 
                 // Process the features through the suppression grid for further non-maximal suppression.
                 // NOTE: user can use class id integer when propagating to prioritize features.

@@ -346,29 +346,42 @@ namespace lvk
         params.final_polisher = cv::MAGSAC;
         params.final_polisher_iterations = 0;
 
+        // cv::findHomography and cv::estimateAffinePartial2D both return an
+        // empty cv::Mat when they can't fit a model (degenerate input -- too
+        // few inliers, near-collinear points, or essentially zero motion in
+        // the tracked feature set). Constructing a Homography from an empty
+        // Mat trips the cols/rows/type asserts in Homography.cpp, which under
+        // OBS 32 routes through bcrash -> exit(0). Fall back to identity
+        // ("no measurable motion this frame") when that happens.
         if(homography)
         {
+            cv::Mat H = cv::findHomography(
+                tracked_points,
+                matched_points,
+                inlier_status,
+                params
+            );
             motion_mesh.set_to(
-                Homography(cv::findHomography(
-                    tracked_points,
-                    matched_points,
-                    inlier_status,
-                    params
-                )),
+                (H.cols == 3 && H.rows == 3 && H.type() == CV_64FC1)
+                    ? Homography(std::move(H))
+                    : Homography(),
                 region.size()
             );
         }
         else
         {
+            cv::Mat A = cv::estimateAffinePartial2D(
+                tracked_points,
+                matched_points,
+                inlier_status,
+                cv::RANSAC,
+                params.threshold,
+                params.maxIterations
+            );
             motion_mesh.set_to(
-                Homography::FromAffineMatrix(cv::estimateAffinePartial2D(
-                    tracked_points,
-                    matched_points,
-                    inlier_status,
-                    cv::RANSAC,
-                    params.threshold,
-                    params.maxIterations
-                )),
+                (A.cols == 3 && A.rows == 2 && A.type() == CV_64FC1)
+                    ? Homography::FromAffineMatrix(A)
+                    : Homography(),
                 region.size()
             );
         }

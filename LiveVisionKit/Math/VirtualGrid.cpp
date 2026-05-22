@@ -17,6 +17,8 @@
 
 #include "VirtualGrid.hpp"
 
+#include <algorithm>
+
 #include "Directives.hpp"
 #include "Functions/Math.hpp"
 #include "Functions/Extensions.hpp"
@@ -179,9 +181,18 @@ namespace lvk
 
     SpatialKey VirtualGrid::key_of(const cv::Point2f& point) const
     {
+        // Clamp to the valid key range. test_point() admits any point that
+        // satisfies cv::Rect_<float>::contains (exclusive upper edge), but the
+        // float division below can round up to exactly m_Resolution.width when
+        // m_Alignment.width is not an integer multiple of m_KeySize.width.
+        // Without the clamp, the resulting key fails test_key() and trips
+        // assertions in contains()/at()/emplace_at() for points that are
+        // legitimately just inside the rightmost or bottommost cell.
+        const auto kx = static_cast<size_t>((point.x - m_Alignment.x) / m_KeySize.width);
+        const auto ky = static_cast<size_t>((point.y - m_Alignment.y) / m_KeySize.height);
         return SpatialKey(
-            static_cast<size_t>((point.x - m_Alignment.x) / m_KeySize.width),
-            static_cast<size_t>((point.y - m_Alignment.y) / m_KeySize.height)
+            m_Resolution.width  > 0 ? std::min<size_t>(kx, m_Resolution.width  - 1) : 0,
+            m_Resolution.height > 0 ? std::min<size_t>(ky, m_Resolution.height - 1) : 0
         );
     }
 

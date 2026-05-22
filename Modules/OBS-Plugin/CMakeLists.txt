@@ -64,27 +64,44 @@ else()
 endif()
 
 
-# Set the OBS-Studio build path 
-set(OBS_BUILD_PATH "./Dependencies/obs-studio/build" CACHE PATH "The path to the OBS-Studio build folder")
-if(WIN32)
-    set(OBS_REL_INCLUDE_PATH "/install/include/")
-    set(OBS_REL_LIB_PATH "/install/bin/64bit/obs.lib")
-else()
-    set(OBS_REL_INCLUDE_PATH "/install/include/obs/")
-    set(OBS_REL_LIB_PATH "/install/lib/libobs.so")
+# Locate OBS-Studio. Prefer the system install (e.g. obs-studio from obsproject's
+# PPA on Linux ships libobs CMake config files under /usr/lib/.../cmake/libobs/),
+# and fall back to the in-tree Dependencies/obs-studio/build layout if the system
+# package isn't present or USE_SYSTEM_OBS is explicitly disabled.
+option(USE_SYSTEM_OBS "Link against the system-installed OBS-Studio via find_package(libobs)" ON)
+
+set(OBS_BUILD_PATH "./Dependencies/obs-studio/build" CACHE PATH "The path to the OBS-Studio build folder (used when USE_SYSTEM_OBS is OFF or find_package fails)")
+
+set(LVK_OBS_TARGET "")
+if(USE_SYSTEM_OBS)
+    find_package(libobs CONFIG QUIET)
+    if(libobs_FOUND)
+        message(STATUS "${MI}Found OBS-Studio: YES (system, via find_package)")
+        set(LVK_OBS_TARGET OBS::libobs)
+    else()
+        message(STATUS "${MI}System OBS-Studio not found via find_package, falling back to OBS_BUILD_PATH")
+    endif()
 endif()
 
-# Check that the build path exists
-if(OBS_BUILD_PATH STREQUAL "")
-    message(FATAL_ERROR "OBS_BUILD_PATH was not provided!")
-else()
+if(NOT LVK_OBS_TARGET)
+    if(WIN32)
+        set(OBS_REL_INCLUDE_PATH "/install/include/")
+        set(OBS_REL_LIB_PATH "/install/bin/64bit/obs.lib")
+    else()
+        set(OBS_REL_INCLUDE_PATH "/install/include/obs/")
+        set(OBS_REL_LIB_PATH "/install/lib/libobs.so")
+    endif()
+
+    if(OBS_BUILD_PATH STREQUAL "")
+        message(FATAL_ERROR "OBS_BUILD_PATH was not provided and system OBS not found!")
+    endif()
     if(NOT EXISTS ${OBS_BUILD_PATH}${OBS_REL_INCLUDE_PATH})
-        message(FATAL_ERROR "Could not find OBS-Studio includes - Check OBS_BUILD_PATH")
+        message(FATAL_ERROR "Could not find OBS-Studio includes - Check OBS_BUILD_PATH (or install obs-studio dev files and leave USE_SYSTEM_OBS=ON)")
     endif()
     if(NOT EXISTS ${OBS_BUILD_PATH}${OBS_REL_LIB_PATH})
-        message(FATAL_ERROR "Could not find OBS-Studio libraries - Check OBS_BUILD_PATH")
+        message(FATAL_ERROR "Could not find OBS-Studio libraries - Check OBS_BUILD_PATH (or install obs-studio dev files and leave USE_SYSTEM_OBS=ON)")
     endif()
-    message(STATUS "${MI}Found OBS-Studio: YES")
+    message(STATUS "${MI}Found OBS-Studio: YES (in-tree at ${OBS_BUILD_PATH})")
 endif()
 
 
@@ -92,18 +109,20 @@ endif()
 target_include_directories(
     ${PROJECT_NAME}
     PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR} 
+    ${CMAKE_CURRENT_SOURCE_DIR}
     ${LVK_CORE_DIR}
-    ${OBS_BUILD_PATH}${OBS_REL_INCLUDE_PATH}
 )
+if(NOT LVK_OBS_TARGET)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${OBS_BUILD_PATH}${OBS_REL_INCLUDE_PATH})
+endif()
 
 # Link all dependencies
 add_dependencies(${PROJECT_NAME} lvk-core)
-target_link_libraries(
-    ${PROJECT_NAME}
-    ${OBS_BUILD_PATH}${OBS_REL_LIB_PATH}
-    lvk-core
-)
+if(LVK_OBS_TARGET)
+    target_link_libraries(${PROJECT_NAME} ${LVK_OBS_TARGET} lvk-core)
+else()
+    target_link_libraries(${PROJECT_NAME} ${OBS_BUILD_PATH}${OBS_REL_LIB_PATH} lvk-core)
+endif()
 
 
 # Set up install rules

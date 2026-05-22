@@ -37,6 +37,11 @@ set(BUILD_VIDEO_EDITOR "ON" CACHE BOOL "Build the video editor CLT")
 set(DISABLE_CHECKS "OFF" CACHE BOOL "Compile without asserts and pre-condition checks")
 set(OPENCV_BUILD_PATH "./Dependencies/opencv/build/" CACHE PATH "The path to the OpenCV build folder")
 
+# OpenCV's exported config references OpenEXR::OpenEXR as a link interface target
+# when built with OpenEXR support, but doesn't find_dependency(OpenEXR) itself.
+# Pre-load OpenEXR so the imported target exists before OpenCVConfig runs.
+find_package(OpenEXR QUIET)
+
 # Load common dependencies (OpenCV)
 find_package(OpenCV REQUIRED PATHS ${OPENCV_BUILD_PATH} NO_DEFAULT_PATH)
 if(OpenCV_FOUND)

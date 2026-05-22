@@ -17,6 +17,10 @@
 
 #include "Kernels.hpp"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+
 #include "Directives.hpp"
 
 namespace lvk::ocl
@@ -32,12 +36,25 @@ cv::ocl::Program load_program(const char* name, const char* source, const char* 
     cv::ocl::Program program(program_source, flags, compilation_log);
     if(program.ptr() == nullptr)
     {
+        // Mirror the full compilation log to a file: OBS's bcrash truncates long
+        // messages, which makes diagnosing OpenCL build failures painful.
+        const auto* tmp = std::getenv("TMPDIR");
+        const std::filesystem::path log_path =
+            std::filesystem::path(tmp ? tmp : "/tmp") / (std::string("lvk-ocl-") + name + ".log");
+        if(std::ofstream log_file(log_path); log_file.is_open())
+        {
+            log_file << "OpenCL program: " << name << "\n"
+                     << "Flags: " << (flags ? flags : "") << "\n\n"
+                     << compilation_log;
+        }
+
         // Perform custom assert with compilation error log.
         lvk::context::assert_handler(
             LVK_FILE,
             __func__,
             std::string("Failed to compile OpenCL program \'")
-                + name + "\' with compilation log: \n\n" + compilation_log
+                + name + "\' (full log written to " + log_path.string()
+                + "). compilation log: \n\n" + compilation_log
         );
         return {};
     };
